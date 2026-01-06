@@ -206,6 +206,9 @@ namespace AtlassianCloudBackupsLibrary
 
                     var backupFileName = string.Empty;
                     var backupCreated = false;
+                    var maxWaitTimeMinutes = 120; // Maximum wait time of 2 hours
+                    var startTime = DateTime.UtcNow;
+                    var pollingIntervalMs = 5000;
 
                     if (string.IsNullOrWhiteSpace(_backupTaskId))
                     {
@@ -216,6 +219,14 @@ namespace AtlassianCloudBackupsLibrary
 
                     while (!backupCreated)
                     {
+                        // Check for timeout
+                        if ((DateTime.UtcNow - startTime).TotalMinutes > maxWaitTimeMinutes)
+                        {
+                            Logger.Current.Log(_logLabel,
+                                $"Backup generation timed out after {maxWaitTimeMinutes} minutes. The backup may still be in progress on the server.");
+                            throw new TimeoutException($"Backup generation exceeded maximum wait time of {maxWaitTimeMinutes} minutes.");
+                        }
+
                         var getBackupProgressResponse =
                             await Client.GetAsync(string.Format(_service.BackupProgressUrl, _backupTaskId));
 
@@ -233,7 +244,7 @@ namespace AtlassianCloudBackupsLibrary
                             if (resultPropExists)
                             {
                                 backupCreated = true;
-                                
+
                                 var resultProp = body["result"];
 
                                 if (resultProp != null)
@@ -250,7 +261,7 @@ namespace AtlassianCloudBackupsLibrary
                             }
                         }
 
-                        await Task.Delay(5000);
+                        await Task.Delay(pollingIntervalMs);
                     }
 
                     if (!string.IsNullOrEmpty(backupFileName))

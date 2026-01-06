@@ -1,0 +1,92 @@
+name: Auto-Merge Claude Branches
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to merge (leave empty for current branch)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'preview'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Determine target branch
+        id: target
+        run: |
+          # Get the default branch name
+          DEFAULT_BRANCH=$(git remote show origin | grep 'HEAD branch' | cut -d' ' -f5)
+          if [ -z "$DEFAULT_BRANCH" ]; then
+            DEFAULT_BRANCH="main"
+          fi
+          echo "default_branch=$DEFAULT_BRANCH" >> $GITHUB_OUTPUT
+          echo "Target branch: $DEFAULT_BRANCH"
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge to main branch
+        run: |
+          CURRENT_BRANCH="${{ github.ref_name }}"
+          TARGET_BRANCH="${{ steps.target.outputs.default_branch }}"
+
+          echo "Merging $CURRENT_BRANCH into $TARGET_BRANCH"
+
+          # Fetch and checkout target branch
+          git fetch origin $TARGET_BRANCH
+          git checkout $TARGET_BRANCH
+
+          # Merge the claude branch
+          git merge origin/$CURRENT_BRANCH --no-ff -m "Merge branch '$CURRENT_BRANCH' into $TARGET_BRANCH [auto-merge]"
+
+          # Push the changes
+          git push origin $TARGET_BRANCH
+
+      - name: Create summary
+        if: success()
+        run: |
+          echo "## Auto-Merge Successful" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Branch \`${{ github.ref_name }}\` has been merged into \`${{ steps.target.outputs.default_branch }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Changes included:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          git log --oneline -10 >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Report failure
+        if: failure()
+        run: |
+          echo "## Auto-Merge Failed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Failed to merge \`${{ github.ref_name }}\` into \`${{ steps.target.outputs.default_branch }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Please resolve conflicts manually and create a pull request." >> $GITHUB_STEP_SUMMARY

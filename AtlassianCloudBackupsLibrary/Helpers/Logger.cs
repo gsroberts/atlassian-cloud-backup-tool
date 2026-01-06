@@ -1,44 +1,77 @@
-﻿namespace AtlassianCloudBackupsLibrary.Helpers
+namespace AtlassianCloudBackupsLibrary.Helpers
 {
     using System;
     using System.IO;
 
     /// <summary>
-    /// Logging helper
-    /// 
-    /// TODO: Refactor in a less write intensive way so that memory consumption stays low and the
-    /// number of writes to the log file is reduced.
+    /// Thread-safe logging helper using a singleton pattern with double-check locking.
+    /// Writes log entries to both a file and the console.
     /// </summary>
     public class Logger
     {
-        private string _logLocation;
-        private string _logFile;
+        private string? _logLocation;
+        private string? _logFile;
 
-        private static Logger _logger;
+        private static Logger? _logger;
+        private static readonly object _instanceLock = new();
+        private static readonly object _writeLock = new();
+
+        /// <summary>
+        /// Gets the current logger instance (thread-safe singleton).
+        /// </summary>
         public static Logger Current
         {
             get
             {
                 if (_logger == null)
                 {
-                    _logger = new Logger();
+                    lock (_instanceLock)
+                    {
+                        _logger ??= new Logger();
+                    }
                 }
                 return _logger;
             }
         }
 
+        /// <summary>
+        /// Initializes the logger with the specified path and filename.
+        /// </summary>
+        /// <param name="logPath">Directory path for the log file</param>
+        /// <param name="logFileName">Name of the log file</param>
         public void Init(string logPath, string logFileName)
         {
-            _logLocation = logPath;
-            _logFile = logFileName;
+            lock (_writeLock)
+            {
+                _logLocation = logPath;
+                _logFile = logFileName;
+            }
         }
 
+        /// <summary>
+        /// Writes a log entry with timestamp and topic to both file and console (thread-safe).
+        /// </summary>
+        /// <param name="topic">Category or topic of the log entry</param>
+        /// <param name="entry">The log message</param>
         public void Log(string topic, string entry)
         {
-            var logEntry = string.Format("{0} [{1}] {2}", DateTime.Now.ToString(), topic, entry);
+            var logEntry = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{topic}] {entry}";
 
-            File.AppendAllLines(Path.Combine(_logLocation, _logFile), new[] { logEntry });
-            Console.WriteLine(logEntry);
+            lock (_writeLock)
+            {
+                if (!string.IsNullOrEmpty(_logLocation) && !string.IsNullOrEmpty(_logFile))
+                {
+                    try
+                    {
+                        File.AppendAllLines(Path.Combine(_logLocation, _logFile), new[] { logEntry });
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"Failed to write to log file: {ex.Message}");
+                    }
+                }
+                Console.WriteLine(logEntry);
+            }
         }
     }
 }

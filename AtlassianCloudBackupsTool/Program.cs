@@ -54,9 +54,17 @@
             var runBitBucketBackup = args.GetParameterValue<bool>("backupBitBucket");
             var runCleanUpOnly = args.GetParameterValue<bool>("runCleanUpOnly");
 
-            var account = _config["cloudAccount"];
-            var username = _config["userName"];
-            var password = _config["password"];
+            // Credentials can be provided via environment variables (more secure) or appsettings.json
+            // Environment variables take precedence over config file values
+            var account = GetConfigValueOrEnvVar("cloudAccount", "ATLASSIAN_CLOUD_ACCOUNT");
+            var username = GetConfigValueOrEnvVar("userName", "ATLASSIAN_USERNAME");
+            var password = GetConfigValueOrEnvVar("password", "ATLASSIAN_API_TOKEN");
+
+            if (string.IsNullOrEmpty(account) || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
+            {
+                Logger.Current.Log(_logLabel, "ERROR: Missing required credentials. Please provide cloudAccount, userName, and password via environment variables or appsettings.json");
+                return;
+            }
 
             if (runConfluenceBackup)
             {
@@ -153,6 +161,23 @@
             }
 
             await Task.Yield();
+        }
+
+        /// <summary>
+        /// Gets a configuration value, preferring environment variables over config file values.
+        /// This provides a more secure way to handle sensitive credentials.
+        /// </summary>
+        /// <param name="configKey">Key in the configuration file</param>
+        /// <param name="envVarName">Name of the environment variable</param>
+        /// <returns>The value from environment variable if set, otherwise from config</returns>
+        private static string? GetConfigValueOrEnvVar(string configKey, string envVarName)
+        {
+            var envValue = Environment.GetEnvironmentVariable(envVarName);
+            if (!string.IsNullOrEmpty(envValue))
+            {
+                return envValue;
+            }
+            return _config?[configKey];
         }
     }
 }
