@@ -159,7 +159,7 @@ namespace AtlassianCloudBackupsLibrary
 
                 await Prepare();
 
-                using (Client)
+                // Note: HttpClient should not be disposed per-request to avoid socket exhaustion
                 {
                     Client.BaseAddress = new Uri(string.Format(_service.BaseUrl, Account));
                     Client.DefaultRequestHeaders.Accept.Clear();
@@ -177,7 +177,7 @@ namespace AtlassianCloudBackupsLibrary
 
                     if (!triggerResponse.IsSuccessStatusCode)
                     {
-                        var resultBody = triggerResponse.Content.ReadAsStringAsync().Result;
+                        var resultBody = await triggerResponse.Content.ReadAsStringAsync();
                         Logger.Current.Log(_logLabel,
                             string.Format("Failed to trigger backup generation! Reason : {0}", resultBody));
 
@@ -194,10 +194,10 @@ namespace AtlassianCloudBackupsLibrary
                     }
                     else
                     {
-                        var resultBody = triggerResponse.Content.ReadAsStringAsync();
-                        var body = JObject.Parse(resultBody.Result);
+                        var resultBody = await triggerResponse.Content.ReadAsStringAsync();
+                        var body = JObject.Parse(resultBody);
 
-                        _backupTaskId = body["taskId"].ToString();
+                        _backupTaskId = body["taskId"]?.ToString() ?? string.Empty;
 
                         Logger.Current.Log(_logLabel, "Backup generation triggered successfully.");
                     }
@@ -221,11 +221,11 @@ namespace AtlassianCloudBackupsLibrary
 
                         if (getBackupProgressResponse.IsSuccessStatusCode)
                         {
-                            var resultBody = getBackupProgressResponse.Content.ReadAsStringAsync();
-                            var body = JObject.Parse(resultBody.Result);
+                            var resultBody = await getBackupProgressResponse.Content.ReadAsStringAsync();
+                            var body = JObject.Parse(resultBody);
 
-                            var currentStatus = body["status"].ToString();
-                            var estimatedProgress = body["progress"].ToString();
+                            var currentStatus = body["status"]?.ToString() ?? "Unknown";
+                            var estimatedProgress = body["progress"]?.ToString() ?? "0%";
                             var resultPropExists = body["result"] != null;
 
                             Logger.Current.Log(_logLabel, currentStatus + " ==> " + estimatedProgress);
@@ -250,7 +250,7 @@ namespace AtlassianCloudBackupsLibrary
                             }
                         }
 
-                        System.Threading.Thread.Sleep(5000);
+                        await Task.Delay(5000);
                     }
 
                     if (!string.IsNullOrEmpty(backupFileName))

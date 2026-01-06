@@ -95,7 +95,7 @@
                     string.Format("Beginning backup for Bitbucket account {0}...",
                         (TeamAccountBackupEnabled) ? _config["teamName"] : _config["userName"]));
 
-                using (Client)
+                // Note: HttpClient should not be disposed per-request to avoid socket exhaustion
                 {
                     Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
                         Convert.ToBase64String(

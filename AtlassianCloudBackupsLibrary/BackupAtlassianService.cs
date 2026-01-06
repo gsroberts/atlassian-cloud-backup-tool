@@ -153,7 +153,7 @@ namespace AtlassianCloudBackupsLibrary
 
                 await Prepare();
 
-                using (Client)
+                // Note: HttpClient should not be disposed per-request to avoid socket exhaustion
                 {
                     Client.BaseAddress = new Uri(string.Format(_service.BaseUrl, Account));
                     Client.DefaultRequestHeaders.Accept.Clear();
@@ -171,7 +171,7 @@ namespace AtlassianCloudBackupsLibrary
 
                     if (!triggerResponse.IsSuccessStatusCode)
                     {
-                        var resultBody = triggerResponse.Content.ReadAsStringAsync().Result;
+                        var resultBody = await triggerResponse.Content.ReadAsStringAsync();
                         Logger.Current.Log(_logLabel,
                             string.Format("Failed to trigger backup generation! Reason : {0}", resultBody));
                     }
@@ -189,11 +189,11 @@ namespace AtlassianCloudBackupsLibrary
 
                         if (getBackupProgressResponse.IsSuccessStatusCode)
                         {
-                            var resultBody = getBackupProgressResponse.Content.ReadAsStringAsync();
-                            var body = JObject.Parse(resultBody.Result);
+                            var resultBody = await getBackupProgressResponse.Content.ReadAsStringAsync();
+                            var body = JObject.Parse(resultBody);
 
-                            var currentStatus = body["currentStatus"].ToString();
-                            var estimatedProgress = body["alternativePercentage"].ToString();
+                            var currentStatus = body["currentStatus"]?.ToString() ?? "Unknown";
+                            var estimatedProgress = body["alternativePercentage"]?.ToString() ?? "0%";
                             var fileNamePropExists = body["fileName"] != null;
 
                             Logger.Current.Log(_logLabel, currentStatus + " ==> " + estimatedProgress);
@@ -207,7 +207,7 @@ namespace AtlassianCloudBackupsLibrary
                             }
                         }
 
-                        System.Threading.Thread.Sleep(5000);
+                        await Task.Delay(5000);
                     }
 
                     Logger.Current.Log(_logLabel,
@@ -265,7 +265,7 @@ namespace AtlassianCloudBackupsLibrary
 
             switch (typeof(T).Name)
             {
-                case "JIRAService":
+                case "JiraService":
                     serviceToBeBackedUp = "JIRA";
                     break;
                 case "ConfluenceService":
